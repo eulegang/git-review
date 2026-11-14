@@ -123,25 +123,33 @@ impl Cli {
 }
 
 fn default_config_path() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
+    let mut config_dirs = Vec::new();
 
     if let Some(config_home) = std::env::var_os("XDG_CONFIG_HOME") {
-        candidates.push(
-            PathBuf::from(config_home)
-                .join("git-review")
-                .join("init.lua"),
-        );
+        config_dirs.push(PathBuf::from(config_home));
     }
 
     if let Some(home) = dirs::home_dir() {
-        candidates.push(home.join(".config").join("git-review").join("init.lua"));
+        config_dirs.push(home.join(".config"));
     }
 
     if let Some(config_dir) = dirs::config_dir() {
-        candidates.push(config_dir.join("git-review").join("init.lua"));
+        config_dirs.push(config_dir);
     }
 
-    candidates.into_iter().find(|path| path.is_file())
+    find_config_path(config_dirs)
+}
+
+fn find_config_path(config_dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    config_dirs
+        .into_iter()
+        .flat_map(|dir| {
+            [
+                dir.join("git-review").join("init.lua"),
+                dir.join("git").join("review.lua"),
+            ]
+        })
+        .find(|path| path.is_file())
 }
 
 #[cfg(test)]
@@ -197,7 +205,31 @@ mod tests {
         let cli = Cli::parse_from(["git-review", "--config", "custom.lua"]);
 
         assert_eq!(cli.config_path(), Some(PathBuf::from("custom.lua")));
-        assert!(!cli.no_config());
+        assert!(!cli.no_config);
+    }
+
+    #[test]
+    fn finds_both_default_config_locations_in_order() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "git-review-config-path-{}-{}",
+            std::process::id(),
+            NEXT_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let legacy = dir.join("git-review").join("init.lua");
+        let git = dir.join("git").join("review.lua");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(git.parent().unwrap()).unwrap();
+
+        assert_eq!(find_config_path([dir.clone()]), None);
+        std::fs::write(&git, "return {}").unwrap();
+        assert_eq!(find_config_path([dir.clone()]), Some(git.clone()));
+        std::fs::write(&legacy, "return {}").unwrap();
+        assert_eq!(find_config_path([dir.clone()]), Some(legacy));
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
