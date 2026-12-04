@@ -140,7 +140,7 @@ impl PrintCollector {
                 if let Ok(buf) = Buffer::load(repo, delta.old_file().id()) {
                     self.old = buf;
                 } else if let Some(path) = delta.old_file().path() {
-                    self.old = Buffer::read(path)?;
+                    self.old = read_workdir_file(repo, path)?;
                 } else {
                     bail!("failed to load old file");
                 }
@@ -150,7 +150,7 @@ impl PrintCollector {
                 if let Ok(buf) = Buffer::load(repo, delta.new_file().id()) {
                     self.new = buf;
                 } else if let Some(path) = delta.new_file().path() {
-                    self.new = Buffer::read(path)?;
+                    self.new = read_workdir_file(repo, path)?;
                 } else {
                     bail!("failed to load new file");
                 }
@@ -193,6 +193,13 @@ impl PrintCollector {
 
         self.entries
     }
+}
+
+fn read_workdir_file(repo: &Repository, path: &std::path::Path) -> Result<Buffer> {
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| eyre!("repository has no working directory"))?;
+    Buffer::read(&workdir.join(path))
 }
 
 /// Detect the repository's default branch as a revision string suitable for revparse.
@@ -321,6 +328,36 @@ fn normalize_default_branch(reference: &str, remote_name: &str) -> Result<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loads_staged_file_from_nested_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        std::fs::create_dir(dir.path().join("nested")).unwrap();
+        std::fs::write(dir.path().join("nested/new.txt"), "staged content\n").unwrap();
+
+        let mut index = repo.index().unwrap();
+        index
+            .add_path(std::path::Path::new("nested/new.txt"))
+            .unwrap();
+        index.write().unwrap();
+
+        let delta = Delta::load(&repo, &DiffMode::Staged).unwrap();
+        assert_eq!(delta.entries.len(), 1);
+        assert_eq!(
+            delta.entries[0].path,
+            std::path::Path::new("nested/new.txt")
+        );
+        assert_eq!(delta.entries[0].new.line(1), "staged content");
+
+        // Diff paths are relative to the repository, not the process's current directory.
+        assert_eq!(
+            read_workdir_file(&repo, std::path::Path::new("nested/new.txt"))
+                .unwrap()
+                .line(1),
+            "staged content"
+        );
+    }
 
     #[test]
     fn normalizes_cached_remote_head() {
