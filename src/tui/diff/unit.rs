@@ -17,7 +17,23 @@ fn widget<'a>(delta: &'a Delta, hidden_hunks: &'a [usize], theme: &'a Theme) -> 
         delta,
         hidden_hunks,
         theme,
+        tab_width: 4,
     }
+}
+
+#[test]
+fn expands_tabs_without_losing_background() {
+    let theme = Theme::default();
+    let delta = Delta::from_test_hunks(vec![("@@", vec![(LineStatus::Add, "+\ta\tb".into())])]);
+    let mut diff = widget(&delta, &[], &theme);
+    diff.tab_width = 2;
+    let buf = render_stateful(diff, DiffState::default());
+    let x = centered_x("+  a  b");
+    assert_eq!(buf[(x, 2)].symbol(), "+");
+    assert_eq!(buf[(x + 1, 2)].symbol(), " ");
+    assert_eq!(buf[(x + 3, 2)].symbol(), "a");
+    assert_eq!(buf[(x + 3, 2)].bg, Color::Green);
+    assert_eq!(buf[(x + 6, 2)].symbol(), "b");
 }
 
 #[test]

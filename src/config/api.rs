@@ -38,6 +38,18 @@ impl From<&Arc<Mutex<State>>> for RegState {
 impl UserData for Api {
     fn add_fields<F: mlua::prelude::LuaUserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("treesitter", |_, _| Ok(TreesitterApi));
+        fields.add_field_method_get("tab_width", |lua, _| {
+            let appdata = lua.app_data_ref::<RegState>().unwrap();
+            Ok(appdata.state.lock().unwrap().tab_width)
+        });
+        fields.add_field_function_set("tab_width", |lua, _, width: usize| {
+            if width == 0 {
+                return Err(Error::RuntimeError("tab_width must be positive".into()));
+            }
+            let appdata = lua.app_data_ref::<RegState>().unwrap();
+            appdata.state.lock().unwrap().tab_width = width;
+            Ok(())
+        });
         fields.add_field_method_get("diff", |_, _| Ok(DiffKeys));
         fields.add_field_method_get("selector", |_, _| Ok(SelectorKeys));
         fields.add_field_method_get("filter", |_, _| Ok(FilterKeys));

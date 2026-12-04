@@ -3,7 +3,7 @@ use std::path::Path;
 use ratatui::{
     layout::Rect,
     style::Style,
-    text::{Span, Text},
+    text::{Line, Span, Text},
     widgets::{StatefulWidget, Widget},
 };
 
@@ -25,6 +25,7 @@ pub struct Diff<'a> {
     pub hidden_hunks: &'a [usize],
 
     pub theme: &'a Theme,
+    pub tab_width: usize,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +45,7 @@ impl Diff<'_> {
 
         for hunk in entry.hunks() {
             for line in hunk.lines() {
-                len = len.max(line.content().chars().count() as u16);
+                len = len.max(expand_tabs(line.content(), self.tab_width).chars().count() as u16);
             }
         }
         let pad = area.width.saturating_sub(len) / 2;
@@ -135,6 +136,18 @@ impl Diff<'_> {
     }
 }
 
+fn expand_tabs(content: &str, width: usize) -> String {
+    content.replace('\t', &" ".repeat(width))
+}
+
+fn expand_line(line: Line<'static>, width: usize) -> Line<'static> {
+    let mut expanded = Line::default();
+    for span in line.spans {
+        expanded.push_span(Span::styled(expand_tabs(&span.content, width), span.style));
+    }
+    expanded
+}
+
 impl<'a> StatefulWidget for Diff<'a> {
     type State = DiffState;
 
@@ -207,7 +220,7 @@ impl<'a> StatefulWidget for Diff<'a> {
                             },
                             style,
                         );
-                        text.push_line(line.highlight());
+                        text.push_line(expand_line(line.highlight(), self.tab_width));
                         j += 1;
                     }
 

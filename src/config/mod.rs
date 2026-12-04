@@ -17,11 +17,22 @@ pub mod api;
 type SynBuilder = crate::syntax::builder::Builder;
 type KeyBuilder = crate::tui::action::builder::Builder;
 
-#[derive(Default)]
 struct State {
     pub syntax: SynBuilder,
     pub keybindings: KeyBuilder,
     pub theme: Theme,
+    pub tab_width: usize,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            syntax: SynBuilder::default(),
+            keybindings: KeyBuilder::default(),
+            theme: Theme::default(),
+            tab_width: 4,
+        }
+    }
 }
 
 pub struct Configuration {
@@ -82,7 +93,7 @@ impl Configuration {
         }
     }
 
-    pub fn build(&self) -> (Syntax, KeyBindings, Theme) {
+    pub fn build(&self) -> (Syntax, KeyBindings, Theme, usize) {
         let state = self.state.lock().unwrap();
 
         let syntax = state.syntax.clone().build();
@@ -93,7 +104,7 @@ impl Configuration {
         tracing::debug!("loaded keybindings {keybindings:#?}");
         tracing::debug!("loaded theme {theme:#?}");
 
-        (syntax, keybindings, theme)
+        (syntax, keybindings, theme, state.tab_width)
     }
 }
 
@@ -105,6 +116,22 @@ impl Default for Configuration {
         let _ = s.keybindings.load_defaults();
 
         Self { state }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn configures_tab_width() {
+        let mut config = Configuration::default();
+        assert_eq!(config.build().3, 4);
+        let path = std::env::temp_dir().join(format!("git-review-tabs-{}.lua", std::process::id()));
+        std::fs::write(&path, "review.tab_width = 2\n").unwrap();
+        config.load_lua(&path);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(config.build().3, 2);
     }
 }
 

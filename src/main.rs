@@ -37,7 +37,7 @@ fn main() -> Result<()> {
         conf.load_lua(path.as_path());
     }
 
-    let (syntax, keybindings, theme) = conf.build();
+    let (syntax, keybindings, theme, tab_width) = conf.build();
 
     let mode = cli.diff_mode()?;
     tracing::info!("running with diff mode {mode:?}");
@@ -45,7 +45,7 @@ fn main() -> Result<()> {
 
     tracing::debug!("loaded model {:#?}", model);
 
-    let mut app = App::new(model, syntax, theme, keybindings);
+    let mut app = App::new(model, syntax, theme, keybindings, tab_width);
 
     app.run()
 }

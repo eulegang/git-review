@@ -55,10 +55,17 @@ pub struct App {
     should_quit: bool,
     theme: Theme,
     keybindings: KeyBindings,
+    tab_width: usize,
 }
 
 impl App {
-    pub fn new(model: Delta, syntax: Syntax, theme: Theme, keybindings: KeyBindings) -> Self {
+    pub fn new(
+        model: Delta,
+        syntax: Syntax,
+        theme: Theme,
+        keybindings: KeyBindings,
+        tab_width: usize,
+    ) -> Self {
         let len = model.len();
 
         Self {
@@ -78,6 +85,7 @@ impl App {
             should_quit: false,
             theme,
             keybindings,
+            tab_width,
         }
     }
 
@@ -229,6 +237,7 @@ fn render(frame: &mut ratatui::Frame<'_>, app: &mut App) {
 
         hidden_hunks: &hidden_hunks,
         theme: &app.theme,
+        tab_width: app.tab_width,
     };
 
     let mut state = DiffState {
@@ -300,6 +309,7 @@ mod tests {
             Syntax::fixture(),
             Theme::fixture(),
             KeyBindings::fixture(),
+            4,
         );
         app.execute(Intent::OpenTextInput);
         for ch in "*beta*".chars() {
@@ -330,6 +340,7 @@ mod tests {
             Syntax::fixture(),
             Theme::fixture(),
             KeyBindings::fixture(),
+            4,
         );
         app.execute(Intent::OpenTextInput);
         app.execute(Intent::CycleInputMode);
