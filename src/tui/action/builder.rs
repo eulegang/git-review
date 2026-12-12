@@ -61,6 +61,7 @@ impl Builder {
     pub fn load_defaults(&mut self) -> eyre::Result<()> {
         self.bind(Mode::Diff, "q", Intent::Quit)?;
         self.bind(Mode::Diff, "e", Intent::OpenEditor)?;
+        self.bind(Mode::Diff, "E", Intent::OpenEditorAtLine)?;
         self.bind(Mode::Diff, "j", Intent::ScrollDown(1))?;
         self.bind(Mode::Diff, "<down>", Intent::ScrollDown(1))?;
         self.bind(Mode::Diff, "k", Intent::ScrollUp(1))?;

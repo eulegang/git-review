@@ -5,10 +5,29 @@ impl Hunk<'_> {
         self.header
     }
 
+    /// Resolve a selected change to a line on the new side of the diff.
+    pub fn new_line_for_change(&self, change: usize) -> Option<usize> {
+        let (index, _) = self
+            .diff_locs
+            .iter()
+            .enumerate()
+            .filter(|(_, loc)| loc.status.is_critical())
+            .nth(change)?;
+
+        // Removed lines have no new-side number. Prefer the line after the deletion,
+        // or the line before it if the deletion is at the end of the file.
+        self.diff_locs[index..]
+            .iter()
+            .chain(self.diff_locs[..index].iter().rev())
+            .find(|loc| matches!(loc.status, LineStatus::Add | LineStatus::Context))
+            .map(|loc| loc.line)
+            .filter(|&line| line > 0)
+    }
+
     pub fn critical(&self) -> usize {
         self.diff_locs
             .iter()
-            .filter(|line| matches!(line.status, LineStatus::Add | LineStatus::Remove))
+            .filter(|line| line.status.is_critical())
             .count()
     }
 }

@@ -38,6 +38,7 @@ impl Intent {
             Mode::Diff => match s {
                 "quit" => return Ok(Intent::Quit),
                 "edit" => return Ok(Intent::OpenEditor),
+                "edit_line" => return Ok(Intent::OpenEditorAtLine),
                 "top" => return Ok(Intent::JumpToTop),
                 "bottom" => return Ok(Intent::JumpToBottom),
                 "next" => return Ok(Intent::NextFile),

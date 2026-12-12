@@ -402,6 +402,7 @@ dependencies = [
  "mlua",
  "ratatui",
  "regex",
+ "shlex",
  "tempfile",
  "tracing",
  "tracing-subscriber",

@@ -28,7 +28,7 @@ use action::Mode;
 use crate::{
     eventing::{self, AppEvent},
     filter::{Filter, FilterType},
-    model::{Delta, Entry},
+    model::{Delta, Entry, Hunk},
     syntax::Syntax,
 };
 
@@ -61,7 +61,7 @@ pub struct App {
     hidden_hunks: Vec<BTreeSet<usize>>,
     center_line: bool,
     should_quit: bool,
-    edit_requested: bool,
+    edit_requested: Option<editor::Location>,
     editor_error: Option<String>,
     theme: Theme,
     keybindings: KeyBindings,
@@ -94,7 +94,7 @@ impl App {
             hidden_hunks: vec![BTreeSet::new(); len],
             center_line: false,
             should_quit: false,
-            edit_requested: false,
+            edit_requested: None,
             editor_error: None,
             theme,
             keybindings,
@@ -141,8 +141,12 @@ impl App {
     }
 
     fn current_hunk(&self) -> Option<usize> {
+        self.current_change().map(|(index, _, _)| index)
+    }
+
+    fn current_change(&self) -> Option<(usize, Hunk<'_>, usize)> {
         let entry = self.model.get(self.selected_file)?;
-        let mut first_line = 0;
+        let mut offset = self.line;
 
         for (index, hunk) in entry.hunks().enumerate() {
             if self.hunk_is_hidden(index) {
@@ -150,26 +154,31 @@ impl App {
             }
 
             let line_count = hunk.critical();
-            if line_count == 0 {
-                continue;
+            if offset < line_count {
+                return Some((index, hunk, offset));
             }
-
-            if self.line < first_line + line_count {
-                return Some(index);
-            }
-
-            first_line += line_count;
+            offset -= line_count;
         }
 
         None
     }
 
-    fn editor_command(&self, workdir: Option<&Path>) -> Result<Option<Command>> {
+    fn editor_command(
+        &self,
+        workdir: Option<&Path>,
+        location: editor::Location,
+    ) -> Result<Option<Command>> {
         let Some(entry) = self.model.get(self.selected_file) else {
             return Ok(None);
         };
         let workdir = workdir.context("repository has no working tree")?;
-        editor::prepare(workdir, &entry.path).map(Some)
+        let line = match location {
+            editor::Location::File => None,
+            editor::Location::SelectedLine => self
+                .current_change()
+                .and_then(|(_, hunk, offset)| hunk.new_line_for_change(offset)),
+        };
+        editor::prepare(workdir, &entry.path, line).map(Some)
     }
 
     pub fn run(&mut self, workdir: Option<&Path>) -> Result<()> {
@@ -210,8 +219,8 @@ impl App {
             self.editor_error = None;
             self.execute(action);
 
-            if std::mem::take(&mut self.edit_requested) {
-                match self.editor_command(workdir) {
+            if let Some(location) = self.edit_requested.take() {
+                match self.editor_command(workdir, location) {
                     Ok(Some(command)) => {
                         // Only the editor should read from the terminal while it is running.
                         input.close()?;
@@ -380,22 +389,68 @@ mod tests {
     }
 
     #[test]
-    fn e_opens_editor_only_in_diff_mode() {
-        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
+    fn editor_keys_only_apply_in_diff_mode() {
         let mut builder = action::builder::Builder::default();
         builder.load_defaults().unwrap();
         let bindings = builder.build();
-        let key = KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE);
-        assert_eq!(
-            bindings.action_for_key(Mode::Diff, key).unwrap(),
-            Intent::OpenEditor
+        for (ch, modifiers, intent) in [
+            ('e', KeyModifiers::NONE, Intent::OpenEditor),
+            ('E', KeyModifiers::SHIFT, Intent::OpenEditorAtLine),
+        ] {
+            let key = KeyEvent::new(KeyCode::Char(ch), modifiers);
+            assert_eq!(bindings.action_for_key(Mode::Diff, key).unwrap(), intent);
+            assert!(bindings.action_for_key(Mode::FileSelector, key).is_err());
+            assert_eq!(
+                bindings.action_for_key(Mode::TextInput, key).unwrap(),
+                Intent::InputChar(ch)
+            );
+        }
+    }
+
+    #[test]
+    fn editor_line_uses_visible_changes_and_new_side_line_numbers() {
+        use crate::model::LineStatus::{Add, Context, Remove};
+
+        let model = Delta::from_test_hunks(vec![
+            ("first", vec![(Add, "hidden".into())]),
+            (
+                "second",
+                vec![
+                    (Remove, "old".into()),
+                    (Add, "new".into()),
+                    (Context, "last surviving line".into()),
+                    (Remove, "deleted at EOF".into()),
+                ],
+            ),
+        ]);
+        let mut app = App::new(
+            model,
+            Syntax::fixture(),
+            Theme::fixture(),
+            KeyBindings::fixture(),
+            4,
         );
-        assert!(bindings.action_for_key(Mode::FileSelector, key).is_err());
-        assert_eq!(
-            bindings.action_for_key(Mode::TextInput, key).unwrap(),
-            Intent::InputChar('e')
-        );
+        let workdir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            workdir.path().join("test.rs"),
+            "hidden\nnew\nlast surviving line\n",
+        )
+        .unwrap();
+        app.hidden_hunks[0].insert(0);
+
+        for (selection, expected) in [(0, "+2"), (1, "+2"), (2, "+3")] {
+            app.line = selection;
+            let command = app
+                .editor_command(Some(workdir.path()), editor::Location::SelectedLine)
+                .unwrap()
+                .unwrap();
+            assert_eq!(command.get_args().nth(3).unwrap(), expected);
+        }
+        let command = app
+            .editor_command(Some(workdir.path()), editor::Location::File)
+            .unwrap()
+            .unwrap();
+        assert_eq!(command.get_args().len(), 4);
     }
 
     #[test]

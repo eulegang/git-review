@@ -42,6 +42,7 @@ pub trait Action {
 pub enum Intent {
     Quit,
     OpenEditor,
+    OpenEditorAtLine,
     ScrollDown(u16),
     ScrollUp(u16),
     HalfPageDown,
@@ -102,7 +103,10 @@ impl App {
     pub fn execute(&mut self, intent: Intent) {
         match intent {
             Intent::Quit => quit::Quit.perform(self),
-            Intent::OpenEditor => self.edit_requested = true,
+            Intent::OpenEditor => self.edit_requested = Some(super::editor::Location::File),
+            Intent::OpenEditorAtLine => {
+                self.edit_requested = Some(super::editor::Location::SelectedLine);
+            }
 
             Intent::ScrollDown(amount) => scroll::ScrollDown(amount).perform(self),
             Intent::ScrollUp(amount) => scroll::ScrollUp(amount).perform(self),

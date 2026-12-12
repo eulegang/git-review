@@ -7,8 +7,7 @@ use eyre::{Result, bail};
 #[command(
     name = "git-review",
     version,
-    about = "View Git diffs from the terminal",
-    after_help = "Press e in the diff view to open the selected working-tree file.\nUses $VISUAL, then $EDITOR, then vi."
+    about = "View Git diffs from the terminal"
 )]
 pub struct Cli {
     /// Show staged changes instead of working tree changes.
