@@ -41,6 +41,7 @@ pub trait Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intent {
     Quit,
+    OpenEditor,
     ScrollDown(u16),
     ScrollUp(u16),
     HalfPageDown,
@@ -101,6 +102,7 @@ impl App {
     pub fn execute(&mut self, intent: Intent) {
         match intent {
             Intent::Quit => quit::Quit.perform(self),
+            Intent::OpenEditor => self.edit_requested = true,
 
             Intent::ScrollDown(amount) => scroll::ScrollDown(amount).perform(self),
             Intent::ScrollUp(amount) => scroll::ScrollUp(amount).perform(self),

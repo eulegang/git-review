@@ -1,18 +1,24 @@
-use std::{collections::BTreeSet, io};
+use std::{
+    collections::BTreeSet,
+    io::{self, Write},
+    path::Path,
+    process::Command,
+};
 
 use crossterm::{
+    cursor::Show,
     event::{DisableMouseCapture, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use diff::{Diff, DiffState};
-use eyre::{Context, Result};
+use eyre::{Context, ContextCompat, Result};
 use file_selector::FileSelector;
 use filter_preview::FilterPreview;
 use ratatui::{
     Terminal,
     backend::CrosstermBackend,
-    layout::{Alignment, Position},
+    layout::{Alignment, Position, Rect},
     widgets::{Paragraph, Widget},
 };
 use text_input::TextInput;
@@ -28,6 +34,7 @@ use crate::{
 
 pub mod action;
 mod diff;
+mod editor;
 mod file_selector;
 mod filter_preview;
 mod input;
@@ -54,6 +61,8 @@ pub struct App {
     hidden_hunks: Vec<BTreeSet<usize>>,
     center_line: bool,
     should_quit: bool,
+    edit_requested: bool,
+    editor_error: Option<String>,
     theme: Theme,
     keybindings: KeyBindings,
     tab_width: usize,
@@ -85,6 +94,8 @@ impl App {
             hidden_hunks: vec![BTreeSet::new(); len],
             center_line: false,
             should_quit: false,
+            edit_requested: false,
+            editor_error: None,
             theme,
             keybindings,
             tab_width,
@@ -153,67 +164,89 @@ impl App {
         None
     }
 
-    pub fn run(&mut self) -> Result<()> {
-        enable_raw_mode().context("failed to enable raw terminal mode")?;
-        let mut stdout = io::stdout();
-        execute!(stdout, EnterAlternateScreen, EnableMouseCapture)
-            .context("failed to enter alternate screen")?;
-
-        let backend = CrosstermBackend::new(stdout);
-        let mut terminal = Terminal::new(backend).context("failed to initialize terminal")?;
-
-        let result = self.main_loop(&mut terminal);
-
-        disable_raw_mode().context("failed to disable raw terminal mode")?;
-        execute!(
-            terminal.backend_mut(),
-            DisableMouseCapture,
-            LeaveAlternateScreen
-        )
-        .context("failed to leave alternate screen")?;
-        terminal.show_cursor().context("failed to show cursor")?;
-
-        result
+    fn editor_command(&self, workdir: Option<&Path>) -> Result<Option<Command>> {
+        let Some(entry) = self.model.get(self.selected_file) else {
+            return Ok(None);
+        };
+        let workdir = workdir.context("repository has no working tree")?;
+        editor::prepare(workdir, &entry.path).map(Some)
     }
 
-    fn main_loop(&mut self, terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> {
+    pub fn run(&mut self, workdir: Option<&Path>) -> Result<()> {
+        let result = (|| {
+            let mut stdout = io::stdout();
+            enter_tui(&mut stdout)?;
+            let backend = CrosstermBackend::new(stdout);
+            let mut terminal = Terminal::new(backend).context("failed to initialize terminal")?;
+            self.main_loop(&mut terminal, workdir)
+        })();
+
+        let cleanup = leave_tui(&mut io::stdout());
+        result.and(cleanup)
+    }
+
+    fn main_loop(
+        &mut self,
+        terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+        workdir: Option<&Path>,
+    ) -> Result<()> {
         let events = eventing::install();
-        let input = input::InputThread::spawn()?;
+        let mut input = input::InputThread::spawn()?;
 
         terminal.draw(|frame| render(frame, self))?;
 
         while !self.should_quit {
             let app_event = events.receiver().recv().context("event channel closed")?;
             tracing::trace!(?app_event, "Processing event");
-            let needs_redraw = match app_event {
-                AppEvent::Key(key) => {
-                    if let Ok(action) = self.keybindings.action_for_key(self.mode, key) {
-                        self.execute(action);
-                        true
-                    } else {
-                        false
-                    }
+            let action = match app_event {
+                AppEvent::Key(key) => self.keybindings.action_for_key(self.mode, key),
+                AppEvent::Mouse(mouse) => self.mode.action_for_mouse(mouse),
+                AppEvent::Redraw => {
+                    terminal.draw(|frame| render(frame, self))?;
+                    continue;
                 }
-                AppEvent::Mouse(mouse) => {
-                    if let Ok(action) = self.mode.action_for_mouse(mouse) {
-                        self.execute(action);
-                        true
-                    } else {
-                        false
-                    }
-                }
-                AppEvent::Redraw => true,
             };
+            let Ok(action) = action else { continue };
+            self.editor_error = None;
+            self.execute(action);
 
-            if needs_redraw {
-                terminal.draw(|frame| render(frame, self))?;
+            if std::mem::take(&mut self.edit_requested) {
+                match self.editor_command(workdir) {
+                    Ok(Some(command)) => {
+                        // Only the editor should read from the terminal while it is running.
+                        input.close()?;
+                        leave_tui(terminal.backend_mut())?;
+                        let result = editor::open(command);
+                        enter_tui(terminal.backend_mut())?;
+                        terminal.clear()?;
+                        input = input::InputThread::spawn()?;
+                        self.editor_error = result.err().map(|err| format!("{err:#}"));
+                    }
+                    Ok(None) => {}
+                    Err(err) => self.editor_error = Some(err.to_string()),
+                }
             }
+
+            terminal.draw(|frame| render(frame, self))?;
         }
 
         input.close()?;
 
         Ok(())
     }
+}
+
+fn enter_tui(output: &mut impl Write) -> Result<()> {
+    enable_raw_mode().context("failed to enable raw terminal mode")?;
+    execute!(output, EnterAlternateScreen, EnableMouseCapture)
+        .context("failed to enter alternate screen")
+}
+
+fn leave_tui(output: &mut impl Write) -> Result<()> {
+    let raw = disable_raw_mode().context("failed to disable raw terminal mode");
+    let screen = execute!(output, DisableMouseCapture, LeaveAlternateScreen, Show)
+        .context("failed to leave alternate screen");
+    raw.and(screen)
 }
 
 fn render(frame: &mut ratatui::Frame<'_>, app: &mut App) {
@@ -293,6 +326,13 @@ fn render(frame: &mut ratatui::Frame<'_>, app: &mut App) {
                 .min(input_area.width.saturating_sub(2) as usize) as u16;
         frame.set_cursor_position(Position::new(cursor_x, input_area.y + 1));
     }
+
+    if let Some(error) = &app.editor_error
+        && area.height > 0
+    {
+        let row = Rect::new(area.x, area.bottom() - 1, area.width, 1);
+        frame.render_widget(Paragraph::new(error.as_str()).style(app.theme.warning), row);
+    }
 }
 
 #[cfg(test)]
@@ -337,6 +377,25 @@ mod tests {
         app.line = 28;
         press(&mut app, 'D');
         assert_eq!(app.line, 29);
+    }
+
+    #[test]
+    fn e_opens_editor_only_in_diff_mode() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        let mut builder = action::builder::Builder::default();
+        builder.load_defaults().unwrap();
+        let bindings = builder.build();
+        let key = KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE);
+        assert_eq!(
+            bindings.action_for_key(Mode::Diff, key).unwrap(),
+            Intent::OpenEditor
+        );
+        assert!(bindings.action_for_key(Mode::FileSelector, key).is_err());
+        assert_eq!(
+            bindings.action_for_key(Mode::TextInput, key).unwrap(),
+            Intent::InputChar('e')
+        );
     }
 
     #[test]

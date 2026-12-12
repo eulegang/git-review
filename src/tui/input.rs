@@ -1,7 +1,6 @@
 use std::{
-    mem::forget,
     sync::{
-        Arc, Condvar, Mutex,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
@@ -15,52 +14,38 @@ use crate::eventing;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-struct State {
-    should_stop: Arc<AtomicBool>,
-    paused: Arc<(Mutex<bool>, Condvar)>,
-}
-
 pub struct InputThread {
-    state: State,
+    should_stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl InputThread {
     pub fn spawn() -> Result<InputThread> {
         let should_stop = Arc::new(AtomicBool::new(false));
-        let paused = Arc::new((Mutex::new(false), Condvar::new()));
-
-        let thread_state = State {
-            should_stop: Arc::clone(&should_stop),
-            paused: Arc::clone(&paused),
-        };
-
-        let state = State {
-            should_stop,
-            paused,
-        };
+        let thread_should_stop = Arc::clone(&should_stop);
 
         let handle = thread::Builder::new()
             .name("input".to_owned())
             .spawn(move || {
-                if let Err(error) = InputThread::input_loop(thread_state) {
+                if let Err(error) = InputThread::input_loop(&thread_should_stop) {
                     tracing::error!(?error, "input thread failed");
                 }
             })
             .context("failed to spawn input thread")?;
 
         Ok(InputThread {
-            state,
+            should_stop,
             handle: Some(handle),
         })
     }
 
-    fn input_loop(state: State) -> Result<()> {
-        while !state.should_stop.load(Ordering::Relaxed) {
-            InputThread::check_paused(&state);
-
+    fn input_loop(should_stop: &AtomicBool) -> Result<()> {
+        while !should_stop.load(Ordering::Relaxed) {
             if !event::poll(POLL_INTERVAL).context("failed to poll terminal events")? {
                 continue;
+            }
+            if should_stop.load(Ordering::Relaxed) {
+                break;
             }
 
             match event::read().context("failed to read terminal event")? {
@@ -80,25 +65,18 @@ impl InputThread {
         Ok(())
     }
 
-    fn check_paused(state: &State) {
-        let (lock, cond) = &*state.paused;
-
-        let mut paused = lock.lock().unwrap();
-        while *paused {
-            paused = cond.wait(paused).unwrap();
-        }
+    pub fn close(mut self) -> Result<()> {
+        self.stop()
     }
 
-    pub fn close(mut self) -> eyre::Result<()> {
-        self.state.should_stop.store(true, Ordering::Relaxed);
+    fn stop(&mut self) -> Result<()> {
+        self.should_stop.store(true, Ordering::Relaxed);
 
-        if let Some(handle) = self.handle.take() {
-            if handle.join().is_err() {
-                return Err(eyre::eyre!("failed to join input handle"));
-            };
+        if let Some(handle) = self.handle.take()
+            && handle.join().is_err()
+        {
+            return Err(eyre::eyre!("failed to join input handle"));
         }
-
-        forget(self);
 
         Ok(())
     }
@@ -106,6 +84,6 @@ impl InputThread {
 
 impl Drop for InputThread {
     fn drop(&mut self) {
-        self.state.should_stop.store(true, Ordering::Relaxed);
+        let _ = self.stop();
     }
 }

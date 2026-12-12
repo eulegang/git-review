@@ -47,5 +47,5 @@ fn main() -> Result<()> {
 
     let mut app = App::new(model, syntax, theme, keybindings, tab_width);
 
-    app.run()
+    app.run(repo.workdir())
 }
