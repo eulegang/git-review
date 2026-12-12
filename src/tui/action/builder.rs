@@ -76,6 +76,8 @@ impl Builder {
         )?;
         self.bind(Mode::Diff, "d", Intent::JumpToNextHunk)?;
         self.bind(Mode::Diff, "u", Intent::JumpToPreviousHunk)?;
+        self.bind(Mode::Diff, "D", Intent::HalfPageDown)?;
+        self.bind(Mode::Diff, "U", Intent::HalfPageUp)?;
         self.bind(Mode::Diff, "z", Intent::CenterSelectedLine)?;
         self.bind(Mode::Diff, "g", Intent::JumpToTop)?;
         self.bind(Mode::Diff, "<home>", Intent::JumpToTop)?;

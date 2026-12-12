@@ -43,6 +43,8 @@ pub enum Intent {
     Quit,
     ScrollDown(u16),
     ScrollUp(u16),
+    HalfPageDown,
+    HalfPageUp,
     JumpToTop,
     JumpToBottom,
     JumpToNextHunk,
@@ -102,6 +104,8 @@ impl App {
 
             Intent::ScrollDown(amount) => scroll::ScrollDown(amount).perform(self),
             Intent::ScrollUp(amount) => scroll::ScrollUp(amount).perform(self),
+            Intent::HalfPageDown => scroll::ScrollDown(self.half_page_lines()).perform(self),
+            Intent::HalfPageUp => scroll::ScrollUp(self.half_page_lines()).perform(self),
 
             Intent::JumpToTop => jump::Top.perform(self),
             Intent::JumpToBottom => jump::Bottom.perform(self),

@@ -50,6 +50,7 @@ pub struct App {
     invert: bool,
     line: usize,
     scroll: usize,
+    diff_height: u16,
     hidden_hunks: Vec<BTreeSet<usize>>,
     center_line: bool,
     should_quit: bool,
@@ -80,6 +81,7 @@ impl App {
             invert: false,
             line: 0,
             scroll: 0,
+            diff_height: 0,
             hidden_hunks: vec![BTreeSet::new(); len],
             center_line: false,
             should_quit: false,
@@ -102,6 +104,10 @@ impl App {
         if let Some(entry) = self.model.get_mut(self.selected_file) {
             self.syntax.highlight_entry(entry);
         }
+    }
+
+    fn half_page_lines(&self) -> u16 {
+        (self.diff_height / 2).max(1)
     }
 
     fn current_file_line_count(&self) -> usize {
@@ -240,6 +246,7 @@ fn render(frame: &mut ratatui::Frame<'_>, app: &mut App) {
         tab_width: app.tab_width,
     };
 
+    app.diff_height = diff.content_height(area.height);
     let mut state = DiffState {
         line: app.line,
         scroll: app.scroll,
@@ -294,7 +301,43 @@ mod tests {
 
     use crate::TestFixture;
     use action::Intent;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::{backend::TestBackend, style::Color};
+
+    #[test]
+    fn half_page_keys_follow_diff_height_and_clamp_to_file() {
+        let lines = (0..30)
+            .map(|_| (crate::model::LineStatus::Add, "+line".into()))
+            .collect();
+        let mut app = App::new(
+            Delta::from_test_hunks(vec![("@@", lines)]),
+            Syntax::fixture(),
+            Theme::fixture(),
+            KeyBindings::fixture(),
+            4,
+        );
+        let press = |app: &mut App, ch| {
+            let event = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::SHIFT);
+            let intent = app.keybindings.action_for_key(Mode::Diff, event).unwrap();
+            app.execute(intent);
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 13)).unwrap();
+        terminal.draw(|frame| render(frame, &mut app)).unwrap();
+        press(&mut app, 'D');
+        assert_eq!(app.line, 6);
+
+        terminal.backend_mut().resize(100, 9);
+        terminal.draw(|frame| render(frame, &mut app)).unwrap();
+        press(&mut app, 'U');
+        assert_eq!(app.line, 2);
+        press(&mut app, 'U');
+        assert_eq!(app.line, 0);
+
+        app.line = 28;
+        press(&mut app, 'D');
+        assert_eq!(app.line, 29);
+    }
 
     #[test]
     fn input_previews_filter_without_committing_it() {

@@ -36,6 +36,10 @@ pub struct DiffState {
 }
 
 impl Diff<'_> {
+    pub(super) fn content_height(&self, height: u16) -> u16 {
+        height.saturating_sub(u16::from(self.path.is_some()))
+    }
+
     fn effective_bounds(&self, area: Rect) -> Rect {
         let mut len = 0u16;
 
@@ -166,7 +170,7 @@ impl<'a> StatefulWidget for Diff<'a> {
         let path_height = u16::from(self.path.is_some());
         let diff_area = Rect {
             y: area.y.saturating_add(path_height),
-            height: area.height.saturating_sub(path_height),
+            height: self.content_height(area.height),
             ..area
         };
         if diff_area.height == 0 {
