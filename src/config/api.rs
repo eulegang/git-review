@@ -238,7 +238,7 @@ fn diff_unbind(lua: &mlua::Lua, value: Value) -> mlua::Result<()> {
     let appdata = lua.app_data_ref::<RegState>().unwrap();
     let mut state = appdata.state.lock().unwrap();
 
-    if let Some(pattern) = value.as_str() {
+    if let Some(pattern) = value.as_string().and_then(|s| s.to_str().ok()) {
         if let Err(err) = state.keybindings.unbind(Mode::Diff, &pattern) {
             tracing::error!(?err, "failed to unbind pattern");
         }
@@ -311,7 +311,7 @@ fn selector_unbind(lua: &mlua::Lua, value: Value) -> mlua::Result<()> {
     let appdata = lua.app_data_ref::<RegState>().unwrap();
     let mut state = appdata.state.lock().unwrap();
 
-    if let Some(pattern) = value.as_str() {
+    if let Some(pattern) = value.as_string().and_then(|s| s.to_str().ok()) {
         if let Err(err) = state.keybindings.unbind(Mode::FileSelector, &pattern) {
             tracing::error!(?err, "failed to unbind pattern");
         }
@@ -384,7 +384,7 @@ fn filter_unbind(lua: &mlua::Lua, value: Value) -> mlua::Result<()> {
     let appdata = lua.app_data_ref::<RegState>().unwrap();
     let mut state = appdata.state.lock().unwrap();
 
-    if let Some(pattern) = value.as_str() {
+    if let Some(pattern) = value.as_string().and_then(|s| s.to_str().ok()) {
         if let Err(err) = state.keybindings.unbind(Mode::TextInput, &pattern) {
             tracing::error!(?err, "failed to unbind pattern");
         }

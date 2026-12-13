@@ -57,7 +57,7 @@ impl Buffer {
         hiconfig: &HighlightConfiguration,
         theme: &SyntaxTheme,
     ) -> Result<()> {
-        let iter = highlighter.highlight(&hiconfig, &self.content, None, |_lang| None)?;
+        let iter = highlighter.highlight(&hiconfig, &self.content, None, None, |_lang| None)?;
         let mut colors = Vec::<Color>::new();
         colors.push(Color::default());
 

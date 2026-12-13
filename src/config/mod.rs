@@ -45,7 +45,7 @@ impl Configuration {
 
         if let Ok(entries) = config.entries(Some("git-review.tree-sitter.*")) {
             let _ = entries.for_each(|e| {
-                let (Some(name), Some(value)) = (e.name(), e.value()) else {
+                let (Ok(name), Ok(value)) = (e.name(), e.value()) else {
                     return;
                 };
 

@@ -264,7 +264,7 @@ fn current_branch_remote(repo: &Repository) -> Option<String> {
         return None;
     }
 
-    let branch_name = head.shorthand()?;
+    let branch_name = head.shorthand().ok()?;
     let branch = repo.find_branch(branch_name, BranchType::Local).ok()?;
 
     if let Ok(upstream) = branch.upstream() {
@@ -293,7 +293,7 @@ fn remote_from_upstream_branch(upstream_branch: &str) -> Option<&str> {
 fn detect_remote_default_branch(repo: &Repository, remote_name: &str) -> Result<Option<String>> {
     let remote_head = format!("refs/remotes/{remote_name}/HEAD");
     if let Ok(head) = repo.find_reference(&remote_head) {
-        if let Some(target) = head.symbolic_target() {
+        if let Ok(Some(target)) = head.symbolic_target() {
             return normalize_default_branch(target, remote_name).map(Some);
         }
     }
